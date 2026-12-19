@@ -1,0 +1,681 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f4f5f2">
+    <title>OpenCode IP Rotator</title>
+    <style>
+        :root {
+            color-scheme: light;
+            font-family: "Segoe UI", "Noto Sans", Arial, sans-serif;
+            color: #202824;
+            background: #f4f5f2;
+            font-synthesis: none;
+            text-rendering: optimizeLegibility;
+            --muted: #65716b;
+            --line: #dce1dc;
+            --surface: #fff;
+            --warning: #a45b18;
+        }
+
+        * { box-sizing: border-box; }
+        body { min-width: 320px; min-height: 100vh; margin: 0; }
+        button, table, input, textarea { font: inherit; }
+        .shell { width: min(100% - 40px, 960px); margin-inline: auto; }
+        header { border-bottom: 1px solid var(--line); background: var(--surface); }
+        .topbar { min-height: 68px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+        .brand { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -0.02em; }
+        main { padding-block: 42px 64px; }
+        .intro { margin-bottom: 26px; }
+        h1 { margin: 0; font-size: clamp(23px, 4vw, 30px); line-height: 1.2; letter-spacing: -0.035em; }
+        .intro p { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
+        .overview { display: grid; grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(110px, 1fr)); overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+        .overview-item { min-width: 0; padding: 20px; }
+        .overview-item + .overview-item { border-left: 1px solid var(--line); }
+        .label { margin: 0 0 10px; color: var(--muted); font-size: 12px; font-weight: 550; }
+        .value { margin: 0; font-size: 24px; line-height: 1.25; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; }
+        .value.mono { overflow-wrap: anywhere; font-family: "Cascadia Code", "Cascadia Mono", Consolas, monospace; font-size: 19px; letter-spacing: -0.04em; }
+        .detail { margin: 7px 0 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
+        .warning { color: var(--warning); }
+        .sections { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.9fr); gap: 18px; margin-top: 24px; }
+        .panel { min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+        .panel-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 17px 18px 13px; }
+        h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.015em; }
+        .panel-note { color: var(--muted); font-size: 12px; }
+        .table-wrap { width: 100%; overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
+        th, td { padding: 11px 18px; border-top: 1px solid #edf0ed; }
+        th { color: var(--muted); font-size: 11px; font-weight: 550; }
+        td { font-variant-numeric: tabular-nums; }
+        th:last-child, td:last-child { text-align: right; }
+        .model-name { overflow-wrap: anywhere; font-weight: 550; }
+        .empty { padding: 20px 18px; border-top: 1px solid #edf0ed; color: var(--muted); font-size: 13px; line-height: 1.5; }
+        .history { margin: 0; padding: 0 18px; list-style: none; }
+        .history-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 4px 12px; padding: 13px 0; border-top: 1px solid #edf0ed; }
+        .history-ip { min-width: 0; overflow-wrap: anywhere; font-family: "Cascadia Code", "Cascadia Mono", Consolas, monospace; font-size: 13px; }
+        .history-place, .history-time { color: var(--muted); font-size: 12px; }
+        .history-time { grid-column: 1 / -1; }
+        .message { min-height: 20px; margin: 18px 0 0; color: var(--muted); font-size: 12px; }
+        .message[data-state="error"] { color: #9a3e2b; }
+        .proxy-panel { margin-top: 18px; }
+        .proxy-body { padding: 0 18px 18px; border-top: 1px solid #edf0ed; }
+        .proxy-form { display: grid; gap: 8px; padding: 15px 0 0; }
+        .proxy-form + .proxy-form { margin-top: 15px; padding-top: 15px; border-top: 1px solid #edf0ed; }
+        .proxy-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+        .proxy-form input[type="text"], .proxy-form textarea { flex: 1 1 260px; min-width: 0; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: inherit; font-size: 13px; }
+        .proxy-form input[type="text"]:focus, .proxy-form textarea:focus { outline: 2px solid #c9d4cd; outline-offset: 1px; border-color: #aebbb3; }
+        .proxy-form textarea { width: 100%; min-height: 76px; resize: vertical; font-family: "Cascadia Code", "Cascadia Mono", Consolas, monospace; font-size: 12px; }
+        .proxy-form input[type="file"] { flex: 1 1 220px; min-width: 0; color: var(--muted); font-size: 12px; }
+        .button { padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: inherit; font-size: 13px; font-weight: 550; cursor: pointer; }
+        .button:hover { background: #f0f2ef; }
+        .button.primary { border-color: #202824; background: #202824; color: #fff; }
+        .button.primary:hover { background: #333d38; }
+        .button.danger { color: #9a3e2b; }
+        .button.danger:hover { background: #fbefec; }
+        .proxy-actions { display: flex; justify-content: flex-end; gap: 6px; }
+        .proxy-url { overflow-wrap: anywhere; font-family: "Cascadia Code", "Cascadia Mono", Consolas, monospace; font-size: 12px; }
+        .proxy-empty { margin: 0; }
+        .connect-panel { margin-top: 18px; }
+        .connect-body { padding: 0 18px 18px; border-top: 1px solid #edf0ed; }
+        .connect-body > .detail:first-child { margin-top: 14px; }
+        .connect-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-top: 14px; }
+        .connect-field { display: grid; gap: 4px; min-width: 0; }
+        .connect-field .label { margin: 0; }
+        .connect-value { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+        .connect-body code { padding: 3px 6px; border-radius: 5px; background: #f0f2ef; font-family: "Cascadia Code", "Cascadia Mono", Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
+        .connect-help { margin-top: 14px; padding-top: 14px; border-top: 1px solid #edf0ed; }
+        .connect-help summary { cursor: pointer; font-size: 13px; font-weight: 550; }
+        .connect-help summary:hover { color: #333d38; }
+        .connect-help ol { margin: 8px 0 0; padding-left: 20px; color: var(--muted); font-size: 12px; line-height: 1.7; }
+        .connect-help pre { margin: 8px 0 0; padding: 10px 12px; overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: #fafbf9; font-family: "Cascadia Code", "Cascadia Mono", Consolas, monospace; font-size: 12px; line-height: 1.5; }
+        .connect-help .detail { margin-top: 8px; }
+
+        @media (max-width: 720px) {
+            .overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .overview-item + .overview-item { border-left: 0; }
+            .overview-item:nth-child(even) { border-left: 1px solid var(--line); }
+            .overview-item:nth-child(n + 3) { border-top: 1px solid var(--line); }
+            .sections { grid-template-columns: 1fr; }
+        }
+        @media (max-width: 420px) {
+            .shell { width: min(100% - 28px, 960px); }
+            main { padding-top: 30px; }
+            .overview-item { padding: 15px; }
+            .value { font-size: 21px; }
+            .value.mono { font-size: 16px; }
+            .panel-heading { padding-inline: 14px; }
+            th, td { padding-inline: 14px; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { scroll-behavior: auto !important; }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="shell topbar">
+            <p class="brand">OpenCode IP Rotator</p>
+        </div>
+    </header>
+
+    <main class="shell">
+        <div class="intro">
+            <h1>Network overview</h1>
+            <p>Current traffic and IP rotation activity.</p>
+        </div>
+
+        <section class="overview" aria-label="Current network metrics">
+            <div class="overview-item">
+                <p class="label">Public IP</p>
+                <p id="ip" class="value mono">Loading</p>
+                <p id="location" class="detail">Checking location</p>
+            </div>
+            <div class="overview-item">
+                <p class="label">Requests</p>
+                <p id="requests" class="value">—</p>
+                <p class="detail">Since service start</p>
+            </div>
+            <div class="overview-item">
+                <p class="label">WARP rotations</p>
+                <p id="rotations" class="value">—</p>
+                <p class="detail">Since rotator start</p>
+            </div>
+            <div class="overview-item">
+                <p class="label">429 responses</p>
+                <p id="ratelimits" class="value warning">—</p>
+                <p class="detail">Rate limit responses</p>
+            </div>
+        </section>
+
+        <div class="sections">
+            <section class="panel" aria-labelledby="usage-heading">
+                <div class="panel-heading">
+                    <h2 id="usage-heading">Model usage</h2>
+                    <span id="model-count" class="panel-note">—</span>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr><th scope="col">Model</th><th scope="col">Requests</th><th scope="col">Tokens</th></tr>
+                        </thead>
+                        <tbody id="usage-table-body"></tbody>
+                    </table>
+                </div>
+                <p id="usage-empty" class="empty">No model usage recorded yet.</p>
+            </section>
+
+            <section class="panel" aria-labelledby="history-heading">
+                <div class="panel-heading">
+                    <h2 id="history-heading">Recent IP changes</h2>
+                    <span class="panel-note">Latest 10</span>
+                </div>
+                <ul id="ip-history" class="history"></ul>
+                <p id="history-empty" class="empty">No IP changes recorded yet.</p>
+            </section>
+        </div>
+
+        <section class="panel connect-panel" aria-labelledby="connect-heading">
+            <div class="panel-heading">
+                <h2 id="connect-heading">Connect an editor</h2>
+                <span class="panel-note">OpenAI-compatible endpoint</span>
+            </div>
+            <div class="connect-body">
+                <p class="detail">Point VS Code (Cline, Roo Code, Continue) or any OpenAI-compatible client at this proxy. The API key can be any value — the proxy authenticates upstream itself.</p>
+
+                <div class="connect-grid">
+                    <div class="connect-field">
+                        <span class="label">Base URL</span>
+                        <div class="connect-value">
+                            <code class="connect-base">http://127.0.0.1:8000/v1</code>
+                            <button id="connect-copy" type="button" class="button">Copy</button>
+                        </div>
+                    </div>
+                    <div class="connect-field">
+                        <span class="label">API key</span>
+                        <div class="connect-value"><code>sk-local</code></div>
+                    </div>
+                    <div class="connect-field">
+                        <span class="label">Model</span>
+                        <div class="connect-value"><code class="connect-model">big-pickle</code></div>
+                    </div>
+                </div>
+
+                <details class="connect-help">
+                    <summary>VS Code — Cline / Roo Code</summary>
+                    <ol>
+                        <li>Open Settings → API Provider → <strong>OpenAI Compatible</strong>.</li>
+                        <li>Base URL: <code class="connect-base">http://127.0.0.1:8000/v1</code></li>
+                        <li>API Key: <code>sk-local</code> (any value works).</li>
+                        <li>Model ID: <code class="connect-model">big-pickle</code> — or any id from <a href="/v1/models">/v1/models</a>.</li>
+                        <li>Context window: <code>200000</code>, max output: <code>32000</code> (or the <code>limit</code> values from <code>/v1/models</code>).</li>
+                    </ol>
+                </details>
+
+                <details class="connect-help">
+                    <summary>VS Code — Continue (config.json)</summary>
+                    <pre id="continue-snippet">{
+  "models": [
+    {
+      "title": "OpenCode Free",
+      "provider": "openai",
+      "model": "big-pickle",
+      "apiBase": "http://127.0.0.1:8000/v1",
+      "apiKey": "sk-local"
+    }
+  ]
+}</pre>
+                </details>
+
+                <details class="connect-help">
+                    <summary>OpenAI SDK (Python)</summary>
+                    <pre id="sdk-snippet">from openai import OpenAI
+
+client = OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="sk-local")
+reply = client.chat.completions.create(
+    model="big-pickle",
+    messages=[{"role": "user", "content": "hi"}],
+)
+print(reply.choices[0].message.content)</pre>
+                </details>
+
+                <details class="connect-help">
+                    <summary>Anthropic-compatible clients</summary>
+                    <p class="detail">Base URL <code class="connect-base-root">http://127.0.0.1:8000</code> — the client calls <code>/v1/messages</code>. API key: any value.</p>
+                </details>
+
+                <p class="detail">Using this proxy from another device? Replace <code>127.0.0.1</code> with this machine's LAN IP. Requests still go through this proxy's IP rotation.</p>
+                <p id="connect-message" class="message" role="status" aria-live="polite"></p>
+            </div>
+        </section>
+
+        <section class="panel proxy-panel" aria-labelledby="proxy-heading">
+            <div class="panel-heading">
+                <h2 id="proxy-heading">Proxy pool</h2>
+                <span id="proxy-count" class="panel-note">—</span>
+            </div>
+            <div class="proxy-body">
+                <form id="proxy-form" class="proxy-form">
+                    <label class="label" for="proxy-input">Add or edit a proxy</label>
+                    <div class="proxy-row">
+                        <input id="proxy-input" name="proxy" type="text" autocomplete="off" spellcheck="false" placeholder="http://user:pass@host:8080 or socks5://host:1080" required>
+                        <button id="proxy-submit" type="submit" class="button primary">Add proxy</button>
+                        <button id="proxy-cancel" type="button" class="button" hidden>Cancel</button>
+                    </div>
+                    <p class="detail">Supported: http, https, socks4, socks4a, socks5, socks5h. Changes are saved to the proxy list immediately.</p>
+                </form>
+
+                <form id="proxy-import-form" class="proxy-form">
+                    <label class="label" for="proxy-import-input">Import proxies (one per line, # comments allowed)</label>
+                    <textarea id="proxy-import-input" rows="3" spellcheck="false" placeholder="http://user:pass@host:8080&#10;socks5://host:1080"></textarea>
+                    <div class="proxy-row">
+                        <input id="proxy-file" type="file" accept=".txt,text/plain">
+                        <button type="submit" class="button">Import</button>
+                    </div>
+                </form>
+
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr><th scope="col">#</th><th scope="col">Proxy</th><th scope="col">Actions</th></tr>
+                        </thead>
+                        <tbody id="proxy-table-body"></tbody>
+                    </table>
+                </div>
+                <p id="proxy-empty" class="empty proxy-empty">No proxies in the managed list yet.</p>
+                <p id="proxy-message" class="message" role="status" aria-live="polite"></p>
+            </div>
+        </section>
+
+        <p id="dashboard-message" class="message" role="status" aria-live="polite"></p>
+    </main>
+
+    <script>
+        const numberFormat = new Intl.NumberFormat();
+        const usageBody = document.getElementById("usage-table-body");
+        const historyList = document.getElementById("ip-history");
+
+        function formatCount(value) {
+            return Number.isSafeInteger(value) ? numberFormat.format(value) : "—";
+        }
+
+        function setText(id, value) {
+            document.getElementById(id).textContent = value;
+        }
+
+        const connectBase = `${window.location.origin}/v1`;
+        const connectRoot = window.location.origin;
+        let connectModel = "big-pickle";
+        let connectRendered = false;
+
+        function updateConnectInfo(model) {
+            const nextModel = typeof model === "string" && model ? model : connectModel;
+            if (connectRendered && nextModel === connectModel) return;
+            connectModel = nextModel;
+            connectRendered = true;
+
+            document.querySelectorAll(".connect-base").forEach((element) => {
+                element.textContent = connectBase;
+            });
+            document.querySelectorAll(".connect-base-root").forEach((element) => {
+                element.textContent = connectRoot;
+            });
+            document.querySelectorAll(".connect-model").forEach((element) => {
+                element.textContent = connectModel;
+            });
+
+            const continueSnippet = document.getElementById("continue-snippet");
+            if (continueSnippet) {
+                continueSnippet.textContent = JSON.stringify(
+                    {
+                        models: [
+                            {
+                                title: "OpenCode Free",
+                                provider: "openai",
+                                model: connectModel,
+                                apiBase: connectBase,
+                                apiKey: "sk-local",
+                            },
+                        ],
+                    },
+                    null,
+                    2,
+                );
+            }
+
+            const sdkSnippet = document.getElementById("sdk-snippet");
+            if (sdkSnippet) {
+                sdkSnippet.textContent = [
+                    "from openai import OpenAI",
+                    "",
+                    `client = OpenAI(base_url="${connectBase}", api_key="sk-local")`,
+                    "reply = client.chat.completions.create(",
+                    `    model="${connectModel}",`,
+                    '    messages=[{"role": "user", "content": "hi"}],',
+                    ")",
+                    "print(reply.choices[0].message.content)",
+                ].join("\n");
+            }
+        }
+
+        document.getElementById("connect-copy").addEventListener("click", async () => {
+            const message = document.getElementById("connect-message");
+            try {
+                await navigator.clipboard.writeText(connectBase);
+                message.dataset.state = "";
+                message.textContent = "Base URL copied.";
+            } catch {
+                message.dataset.state = "error";
+                message.textContent = "Copy failed — select the URL and copy it manually.";
+            }
+        });
+
+        function createCell(value, className = "") {
+            const cell = document.createElement("td");
+            cell.textContent = value;
+            if (className) cell.className = className;
+            return cell;
+        }
+
+        function renderUsage(modelUsage) {
+            usageBody.replaceChildren();
+            const models = Object.entries(modelUsage || {})
+                .sort(([, left], [, right]) => (right.requests || 0) - (left.requests || 0));
+            setText("model-count", `${models.length} ${models.length === 1 ? "model" : "models"}`);
+            document.getElementById("usage-empty").hidden = models.length !== 0;
+
+            for (const [name, usage] of models) {
+                const row = document.createElement("tr");
+                row.append(
+                    createCell(name, "model-name"),
+                    createCell(formatCount(usage.requests)),
+                    createCell(formatCount(usage.total_tokens)),
+                );
+                usageBody.append(row);
+            }
+        }
+
+        function renderHistory(entries) {
+            historyList.replaceChildren();
+            const history = Array.isArray(entries) ? entries : [];
+            document.getElementById("history-empty").hidden = history.length !== 0;
+
+            for (const entry of history) {
+                const item = document.createElement("li");
+                item.className = "history-item";
+                const ip = document.createElement("span");
+                ip.className = "history-ip";
+                ip.textContent = entry.ip || "IP unavailable";
+                const place = document.createElement("span");
+                place.className = "history-place";
+                place.textContent = [entry.flag, entry.country].filter(Boolean).join(" ") || "Location unavailable";
+                const time = document.createElement("time");
+                time.className = "history-time";
+                time.textContent = entry.timestamp || "Time unavailable";
+                item.append(ip, place, time);
+                historyList.append(item);
+            }
+        }
+
+        const proxyBody = document.getElementById("proxy-table-body");
+        let managedProxies = [];
+        let editingProxyIndex = null;
+
+        function maskProxy(url) {
+            return String(url).replace(/^([a-z0-9+.-]+:\/\/)([^/@:]+):([^/@]*)@/i, "$1$2:***@");
+        }
+
+        function setProxyMessage(text, state = "") {
+            const element = document.getElementById("proxy-message");
+            element.textContent = text;
+            element.dataset.state = state;
+        }
+
+        function resetProxyForm() {
+            editingProxyIndex = null;
+            document.getElementById("proxy-form").reset();
+            document.getElementById("proxy-submit").textContent = "Add proxy";
+            document.getElementById("proxy-cancel").hidden = true;
+        }
+
+        function renderProxies(payload) {
+            const entries = Array.isArray(payload?.proxies) ? payload.proxies : [];
+            managedProxies = entries.map((entry) => entry.url);
+            proxyBody.replaceChildren();
+
+            const notes = [`${entries.length} managed`];
+            if (Number.isInteger(payload?.env_count) && payload.env_count > 0) {
+                notes.push(`${payload.env_count} from env`);
+            }
+            if (Number.isInteger(payload?.pool_size)) {
+                notes.push(`${payload.pool_size} in rotation pool`);
+            }
+            setText("proxy-count", notes.join(" · "));
+            document.getElementById("proxy-empty").hidden = entries.length !== 0;
+
+            for (const entry of entries) {
+                const row = document.createElement("tr");
+                const actions = document.createElement("div");
+                actions.className = "proxy-actions";
+
+                const editButton = document.createElement("button");
+                editButton.type = "button";
+                editButton.className = "button";
+                editButton.textContent = "Edit";
+                editButton.addEventListener("click", () => startEditProxy(entry.index));
+
+                const deleteButton = document.createElement("button");
+                deleteButton.type = "button";
+                deleteButton.className = "button danger";
+                deleteButton.textContent = "Delete";
+                deleteButton.addEventListener("click", () => deleteProxy(entry.index));
+
+                actions.append(editButton, deleteButton);
+                const actionsCell = document.createElement("td");
+                actionsCell.append(actions);
+                row.append(
+                    createCell(String(entry.index + 1)),
+                    createCell(maskProxy(entry.url), "proxy-url"),
+                    actionsCell,
+                );
+                proxyBody.append(row);
+            }
+        }
+
+        function startEditProxy(index) {
+            if (!Number.isInteger(index) || index < 0 || index >= managedProxies.length) return;
+            editingProxyIndex = index;
+            const input = document.getElementById("proxy-input");
+            input.value = managedProxies[index];
+            document.getElementById("proxy-submit").textContent = "Save changes";
+            document.getElementById("proxy-cancel").hidden = false;
+            input.focus();
+            input.scrollIntoView({ block: "nearest" });
+        }
+
+        async function proxyRequest(url, options = {}) {
+            const response = await fetch(url, options);
+            let payload = null;
+            try {
+                payload = await response.json();
+            } catch {
+                payload = null;
+            }
+            if (!response.ok) {
+                const detail = payload && typeof payload.detail === "string"
+                    ? payload.detail
+                    : "Proxy request failed.";
+                throw new Error(detail);
+            }
+            return payload;
+        }
+
+        async function loadProxies() {
+            try {
+                const payload = await proxyRequest("/proxies", { cache: "no-store" });
+                renderProxies(payload);
+            } catch {
+                setProxyMessage("Could not load proxy list.", "error");
+            }
+        }
+
+        async function deleteProxy(index) {
+            const label = maskProxy(managedProxies[index] || `#${index + 1}`);
+            if (!window.confirm(`Delete proxy #${index + 1} (${label})?`)) return;
+            try {
+                const payload = await proxyRequest(`/proxies/${index}`, { method: "DELETE" });
+                if (editingProxyIndex === index) {
+                    resetProxyForm();
+                } else if (editingProxyIndex !== null && editingProxyIndex > index) {
+                    editingProxyIndex -= 1;
+                }
+                setProxyMessage(`Deleted proxy #${index + 1}.`);
+                renderProxies(payload);
+            } catch (error) {
+                setProxyMessage(error.message || "Could not delete proxy.", "error");
+            }
+        }
+
+        document.getElementById("proxy-form").addEventListener("submit", async (event) => {
+            event.preventDefault();
+            const input = document.getElementById("proxy-input");
+            const value = input.value.trim();
+            if (!value) {
+                setProxyMessage("Enter a proxy URL first.", "error");
+                return;
+            }
+            try {
+                let payload;
+                const options = {
+                    method: editingProxyIndex === null ? "POST" : "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ proxy: value }),
+                };
+                if (editingProxyIndex === null) {
+                    payload = await proxyRequest("/proxies", options);
+                    setProxyMessage(`Added proxy #${payload.added.index + 1}.`);
+                } else {
+                    payload = await proxyRequest(`/proxies/${editingProxyIndex}`, options);
+                    setProxyMessage(`Updated proxy #${editingProxyIndex + 1}.`);
+                }
+                resetProxyForm();
+                renderProxies(payload);
+            } catch (error) {
+                setProxyMessage(error.message || "Could not save proxy.", "error");
+            }
+        });
+
+        document.getElementById("proxy-cancel").addEventListener("click", () => {
+            resetProxyForm();
+            setProxyMessage("Edit cancelled.");
+        });
+
+        document.getElementById("proxy-file").addEventListener("change", async (event) => {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+            try {
+                const text = await file.text();
+                const textarea = document.getElementById("proxy-import-input");
+                textarea.value = textarea.value.trim() ? `${textarea.value.trim()}\n${text}` : text;
+                setProxyMessage(`Loaded ${file.name} into the import box.`);
+            } catch {
+                setProxyMessage("Could not read the selected file.", "error");
+            }
+            event.target.value = "";
+        });
+
+        document.getElementById("proxy-import-form").addEventListener("submit", async (event) => {
+            event.preventDefault();
+            const textarea = document.getElementById("proxy-import-input");
+            const text = textarea.value.trim();
+            if (!text) {
+                setProxyMessage("Paste or load proxies to import first.", "error");
+                return;
+            }
+            try {
+                const payload = await proxyRequest("/proxies/import", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ text }),
+                });
+                const added = Array.isArray(payload.added) ? payload.added.length : 0;
+                const duplicates = Number.isInteger(payload.duplicate_count) ? payload.duplicate_count : 0;
+                const invalid = Array.isArray(payload.invalid) ? payload.invalid.length : 0;
+                let message = `Imported ${added} prox${added === 1 ? "y" : "ies"}.`;
+                if (duplicates) message += ` ${duplicates} duplicate${duplicates === 1 ? "" : "s"} skipped.`;
+                if (invalid) message += ` ${invalid} invalid skipped.`;
+                textarea.value = "";
+                setProxyMessage(message, invalid && !added ? "error" : "");
+                renderProxies(payload);
+            } catch (error) {
+                setProxyMessage(error.message || "Could not import proxies.", "error");
+            }
+        });
+
+        function applyDashboardData(data) {
+            setText("ip", typeof data.verified_ip === "string" && data.verified_ip ? data.verified_ip : "Unavailable");
+            const location = data.location || {};
+            setText("location", [location.country, location.city].filter(Boolean).join(" · ") || "Location unavailable");
+            setText("requests", formatCount(data.total_requests));
+            setText("rotations", formatCount(data.rotation_count));
+            setText("ratelimits", formatCount(data.rate_limited_requests));
+            renderUsage(data.model_usage);
+            renderHistory(data.recent_ips);
+            updateConnectInfo(data.default_model);
+
+            const message = document.getElementById("dashboard-message");
+            const rotatorOnline = data.rotator_status === "online";
+            message.dataset.state = "";
+            setText(
+                "dashboard-message",
+                rotatorOnline
+                    ? "Live updates enabled."
+                    : "WARP rotation data is unavailable; other metrics are current.",
+            );
+        }
+
+        async function refreshDashboard() {
+            try {
+                const response = await fetch("/dashboard/stats", { cache: "no-store" });
+                if (!response.ok) throw new Error("Dashboard request failed");
+                applyDashboardData(await response.json());
+            } catch {
+                setText("ip", "Unavailable");
+                setText("location", "Location unavailable");
+                setText("requests", "—");
+                setText("rotations", "—");
+                setText("ratelimits", "—");
+                const message = document.getElementById("dashboard-message");
+                message.dataset.state = "error";
+                setText("dashboard-message", "Dashboard data could not be loaded. Retrying shortly.");
+            }
+        }
+
+        let liveSource = null;
+        let lastLiveUpdate = 0;
+
+        function startLiveUpdates() {
+            if (!("EventSource" in window)) return;
+            liveSource = new EventSource("/dashboard/events");
+            liveSource.onmessage = (event) => {
+                try {
+                    applyDashboardData(JSON.parse(event.data));
+                    lastLiveUpdate = Date.now();
+                } catch {
+                    /* ignore malformed frame */
+                }
+            };
+            // EventSource reconnects on its own; the watchdog below keeps
+            // polling while it is disconnected (or unsupported).
+        }
+
+        updateConnectInfo();
+        refreshDashboard();
+        startLiveUpdates();
+        window.setInterval(() => {
+            if (Date.now() - lastLiveUpdate > 5000) refreshDashboard();
+        }, 5000);
+        loadProxies();
+    </script>
+</body>
+</html>
