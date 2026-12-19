@@ -59,6 +59,13 @@
         .message { min-height: 20px; margin: 18px 0 0; color: var(--muted); font-size: 12px; }
         .message[data-state="error"] { color: #9a3e2b; }
         .proxy-panel { margin-top: 18px; }
+        .mode-panel { margin-top: 18px; }
+        .mode-body { padding: 0 18px 18px; border-top: 1px solid #edf0ed; }
+        .mode-options { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 14px; }
+        .mode-button { padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: inherit; font-size: 13px; font-weight: 550; cursor: pointer; }
+        .mode-button:hover { background: #f0f2ef; }
+        .mode-button[aria-pressed="true"] { border-color: #202824; background: #202824; color: #fff; }
+        .mode-button:disabled { opacity: 0.6; cursor: wait; }
         .proxy-body { padding: 0 18px 18px; border-top: 1px solid #edf0ed; }
         .proxy-form { display: grid; gap: 8px; padding: 15px 0 0; }
         .proxy-form + .proxy-form { margin-top: 15px; padding-top: 15px; border-top: 1px solid #edf0ed; }
@@ -145,6 +152,22 @@
                 <p class="label">429 responses</p>
                 <p id="ratelimits" class="value warning">—</p>
                 <p class="detail">Rate limit responses</p>
+            </div>
+        </section>
+
+        <section class="panel mode-panel" aria-labelledby="mode-heading">
+            <div class="panel-heading">
+                <h2 id="mode-heading">Connection mode</h2>
+                <span id="mode-badge" class="panel-note">—</span>
+            </div>
+            <div class="mode-body">
+                <div class="mode-options" role="group" aria-label="Outbound connection mode">
+                    <button type="button" class="mode-button" data-mode="auto" aria-pressed="false">Auto (Proxy → WARP → Direct)</button>
+                    <button type="button" class="mode-button" data-mode="no-warp" aria-pressed="false">Tanpa WARP (Proxy / Direct)</button>
+                    <button type="button" class="mode-button" data-mode="direct" aria-pressed="false">Direct (IP ISP saja)</button>
+                </div>
+                <p id="mode-description" class="detail">Choose whether outbound requests use Cloudflare WARP, your proxy pool, or your direct ISP IP.</p>
+                <p id="mode-message" class="message" role="status" aria-live="polite"></p>
             </div>
         </section>
 
@@ -612,6 +635,61 @@ print(reply.choices[0].message.content)</pre>
             }
         });
 
+        const MODE_LABELS = {
+            auto: "Auto · WARP aktif",
+            "no-warp": "Tanpa WARP · Proxy / Direct",
+            direct: "Direct · IP ISP saja",
+        };
+        const MODE_DESCRIPTIONS = {
+            auto: "Urutan keluar: proxy pool (jika diisi) → Cloudflare WARP (127.0.0.1:40000) → IP ISP langsung.",
+            "no-warp": "WARP dinonaktifkan sepenuhnya. Urutan keluar: proxy pool (jika diisi) → IP ISP langsung.",
+            direct: "Semua request langsung memakai IP ISP (proxy pool dan WARP dilewati).",
+        };
+        let activeEgressMode = null;
+
+        function setModeMessage(text, state = "") {
+            const element = document.getElementById("mode-message");
+            element.textContent = text;
+            element.dataset.state = state;
+        }
+
+        function renderEgressMode(mode) {
+            if (!mode || !MODE_LABELS[mode]) return;
+            activeEgressMode = mode;
+            setText("mode-badge", MODE_LABELS[mode]);
+            setText("mode-description", MODE_DESCRIPTIONS[mode]);
+            document.querySelectorAll(".mode-button").forEach((button) => {
+                button.setAttribute("aria-pressed", button.dataset.mode === mode ? "true" : "false");
+            });
+        }
+
+        document.querySelectorAll(".mode-button").forEach((button) => {
+            button.addEventListener("click", async () => {
+                const nextMode = button.dataset.mode;
+                if (!nextMode || nextMode === activeEgressMode) return;
+                document.querySelectorAll(".mode-button").forEach((b) => { b.disabled = true; });
+                setModeMessage("Menyimpan mode...");
+                try {
+                    const response = await fetch("/settings", {
+                        method: "PUT",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ egress_mode: nextMode }),
+                    });
+                    const payload = await response.json().catch(() => null);
+                    if (!response.ok) {
+                        throw new Error((payload && payload.detail) || "Gagal mengubah mode.");
+                    }
+                    renderEgressMode(payload.egress_mode);
+                    setModeMessage(`Mode diubah ke: ${MODE_LABELS[payload.egress_mode]}.`);
+                    refreshDashboard();
+                } catch (error) {
+                    setModeMessage(error.message || "Gagal mengubah mode.", "error");
+                } finally {
+                    document.querySelectorAll(".mode-button").forEach((b) => { b.disabled = false; });
+                }
+            });
+        });
+
         function applyDashboardData(data) {
             setText("ip", typeof data.verified_ip === "string" && data.verified_ip ? data.verified_ip : "Unavailable");
             const location = data.location || {};
@@ -622,16 +700,17 @@ print(reply.choices[0].message.content)</pre>
             renderUsage(data.model_usage);
             renderHistory(data.recent_ips);
             updateConnectInfo(data.default_model);
+            renderEgressMode(data.egress_mode);
 
             const message = document.getElementById("dashboard-message");
-            const rotatorOnline = data.rotator_status === "online";
             message.dataset.state = "";
-            setText(
-                "dashboard-message",
-                rotatorOnline
-                    ? "Live updates enabled."
-                    : "WARP rotation data is unavailable; other metrics are current.",
-            );
+            if (data.rotator_status === "disabled") {
+                setText("dashboard-message", "Live updates enabled. WARP dinonaktifkan oleh mode koneksi.");
+            } else if (data.rotator_status === "online") {
+                setText("dashboard-message", "Live updates enabled.");
+            } else {
+                setText("dashboard-message", "WARP rotation data is unavailable; other metrics are current.");
+            }
         }
 
         async function refreshDashboard() {

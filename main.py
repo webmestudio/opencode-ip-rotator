@@ -55,6 +55,7 @@ from rotator import (
     MAX_RETRIES,
 )
 from core.metrics import metrics
+from core.settings import get_egress_mode, is_warp_enabled
 
 log = logging.getLogger("opencode-ip-rotator")
 
@@ -144,6 +145,12 @@ def _stop_proxy_server() -> None:
 
 def warp_startup_connect() -> None:
     """Reconnect WARP before requests are routed through its SOCKS proxy."""
+    if not is_warp_enabled():
+        log.info(
+            "WARP disabled (egress_mode=%s); running without WARP.",
+            get_egress_mode(),
+        )
+        return
     try:
         if ensure_warp_connected():
             log.info("WARP tunnel ready for egress.")
@@ -158,9 +165,11 @@ def warp_startup_connect() -> None:
 
 def main() -> None:
     load_proxy_list()
+    mode = get_egress_mode()
     ip = get_egress_ip()
     log.info(
-        "Starting OpenCode IP Rotator & Proxy Server (initial public IP: %s)",
+        "Starting OpenCode IP Rotator & Proxy Server (egress_mode: %s | initial public IP: %s)",
+        mode,
         ip,
     )
 

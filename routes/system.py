@@ -9,14 +9,21 @@ from pathlib import Path
 from typing import Any, Dict
 from urllib.request import Request as URLRequest, urlopen
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+from pydantic import BaseModel
 
 from core.config import WARP_ROTATOR_URL
 from core.db import get_recent_ips, load_all_usage
 from core.metrics import STARTUP_TIME, metrics
+from core.settings import (
+    VALID_EGRESS_MODES,
+    get_egress_mode,
+    is_warp_enabled,
+    set_egress_mode,
+)
 import rotator
 from rotator import get_ip_location, get_egress_ip
 from services.discovery import get_default_model, get_discovered_models
@@ -53,10 +60,28 @@ def get_lan_ip() -> str:
         return "127.0.0.1"
 
 
+class SettingsPayload(BaseModel):
+    egress_mode: str
+
+
+def _invalidate_ip_cache() -> None:
+    with _ip_cache_lock:
+        _ip_cache.update({"ip": None, "loc": {}, "ts": 0.0})
+
+
+def _settings_response() -> Dict[str, Any]:
+    mode = get_egress_mode()
+    return {
+        "egress_mode": mode,
+        "warp_enabled": mode == "auto",
+        "available_modes": list(VALID_EGRESS_MODES),
+    }
+
+
 def _get_ip_and_location():
     """Blocking external lookups; always call via asyncio.to_thread."""
     now = time.time()
-    rotator_ip = getattr(rotator, "_current_ip", None)
+    rotator_ip = getattr(rotator, "_current_ip", None) if is_warp_enabled() else None
     with _ip_cache_lock:
         cached_ip = _ip_cache["ip"]
         fresh = now - _ip_cache["ts"] < _IP_CACHE_TTL
@@ -153,6 +178,30 @@ async def discovery():
     }
 
 
+@router.get("/settings")
+async def get_settings():
+    return _settings_response()
+
+
+@router.put("/settings")
+async def update_settings(payload: SettingsPayload):
+    previous_mode = get_egress_mode()
+    try:
+        new_mode = set_egress_mode(payload.egress_mode)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if new_mode != previous_mode:
+        _invalidate_ip_cache()
+        if new_mode == "auto" and getattr(rotator, "_http_server_started", False):
+            threading.Thread(
+                target=rotator.ensure_warp_connected,
+                daemon=True,
+                name="warp-mode-reconnect",
+            ).start()
+    return _settings_response()
+
+
 @router.get("/metrics")
 async def get_metrics(request: Request):
     accept = request.headers.get("accept", "")
@@ -162,7 +211,8 @@ async def get_metrics(request: Request):
     # JSON metrics for test.py and dashboard. External IP lookups can take
     # seconds; keep them off the event loop.
     ip, loc = await asyncio.to_thread(_get_ip_and_location)
-    warp_status = await asyncio.to_thread(_get_warp_status)
+    warp_enabled = is_warp_enabled()
+    warp_status = await asyncio.to_thread(_get_warp_status) if warp_enabled else None
     warp_rotations = warp_status.get("rotations") if warp_status else None
     models = get_discovered_models()
     return {
@@ -172,6 +222,8 @@ async def get_metrics(request: Request):
         "failed_requests": metrics["failed_requests"],
         "rotation_count": warp_rotations if isinstance(warp_rotations, int) else rotator.rotation_count,
         "outbound_proxy_count": proxy_pool_size(),
+        "egress_mode": get_egress_mode(),
+        "warp_enabled": warp_enabled,
         "verified_public_ip": ip,
         "ip_probe_scope": "proxy_server_default_route",
         "warp_reported_ip": warp_status.get("current_ip") if warp_status else None,
@@ -191,9 +243,11 @@ async def dashboard(request: Request):
 
 
 async def _dashboard_payload() -> Dict[str, Any]:
+    egress_mode = get_egress_mode()
+    warp_enabled = egress_mode == "auto"
     ip, loc = await asyncio.to_thread(_get_ip_and_location)
     models = get_discovered_models()
-    warp_status = await asyncio.to_thread(_fast_warp_status)
+    warp_status = await asyncio.to_thread(_fast_warp_status) if warp_enabled else None
     rotation_count = warp_status.get("rotations") if warp_status else None
     if not isinstance(rotation_count, int) or isinstance(rotation_count, bool):
         rotation_count = None
@@ -201,21 +255,26 @@ async def _dashboard_payload() -> Dict[str, Any]:
     # in-memory counter is authoritative even if the HTTP status probe fails.
     in_process_rotations = rotator.rotation_count
     in_process_rotator = bool(getattr(rotator, "_http_server_started", False))
-    if rotation_count is None and (in_process_rotator or in_process_rotations > 0):
+    if warp_enabled and rotation_count is None and (in_process_rotator or in_process_rotations > 0):
         rotation_count = in_process_rotations
-    rotator_online = (
-        warp_status is not None or in_process_rotator or in_process_rotations > 0
-    )
+    if not warp_enabled:
+        rotator_status = "disabled"
+    elif warp_status is not None or in_process_rotator or in_process_rotations > 0:
+        rotator_status = "online"
+    else:
+        rotator_status = "unavailable"
     return {
         "verified_ip": ip,
         "ip_probe_scope": "proxy_server_default_route",
         "warp_reported_ip": warp_status.get("current_ip") if warp_status else None,
         "location": loc,
+        "egress_mode": egress_mode,
+        "warp_enabled": warp_enabled,
         "total_requests": metrics["total_requests"],
         "successful_requests": metrics["successful_requests"],
         "rate_limited_requests": metrics["rate_limited_requests"],
         "rotation_count": rotation_count,
-        "rotator_status": "online" if rotator_online else "unavailable",
+        "rotator_status": rotator_status,
         "uptime_seconds": int(time.time() - STARTUP_TIME),
         "active_models_count": len(models),
         "default_model": get_default_model(),

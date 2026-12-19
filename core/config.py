@@ -44,6 +44,9 @@ METRICS_DB_PATH = Path(
 PROXY_LIST_FILE = Path(
     os.environ.get("PROXY_LIST_FILE", str(DEFAULT_DATA_DIR / "proxies.txt"))
 )
+SETTINGS_FILE = Path(
+    os.environ.get("SETTINGS_FILE", str(DEFAULT_DATA_DIR / "settings.json"))
+)
 # Default: no cross-origin browser access. Set CORS_ALLOW_ORIGINS to a
 # comma-separated allowlist (never "*" together with an unauthenticated
 # localhost proxy) if a browser client genuinely needs it.

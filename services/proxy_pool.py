@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import urlsplit
 
 from core.config import PROXY_LIST_FILE
+from core.settings import get_egress_mode, is_warp_enabled
 
 log = logging.getLogger("services.proxy_pool")
 _proxy_pool: List[str] = []
@@ -119,6 +120,10 @@ def _warn_throttled(message: str, *args) -> None:
 
 def get_next_outbound_proxy() -> Optional[Dict[str, str]]:
     global _proxy_index
+    mode = get_egress_mode()
+    if mode == "direct":
+        return None
+
     load_proxy_list()
     with _proxy_lock:
         if _proxy_pool:
@@ -130,7 +135,7 @@ def get_next_outbound_proxy() -> Optional[Dict[str, str]]:
     if custom_proxy:
         return {"http": custom_proxy, "https": custom_proxy}
 
-    if not Path("/.dockerenv").exists():
+    if is_warp_enabled() and not Path("/.dockerenv").exists():
         port = _warp_proxy_port()
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -151,6 +156,9 @@ def get_next_outbound_proxy() -> Optional[Dict[str, str]]:
                 port,
             )
             return None
+
+    if mode == "no-warp":
+        return None
 
     _warn_throttled(
         "No outbound proxy configured; upstream request will egress via the "

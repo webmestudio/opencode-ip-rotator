@@ -136,6 +136,39 @@ flow_lock = threading.Lock()
 _current_ip: Optional[str] = None
 rotation_count = 0
 FLOW_LEASE_DB_PATH = Path(os.environ.get("METRICS_DB_PATH", str(DEFAULT_DATA_DIR / "metrics.db")))
+SETTINGS_FILE = Path(os.environ.get("SETTINGS_FILE", str(DEFAULT_DATA_DIR / "settings.json")))
+
+
+def get_egress_mode() -> str:
+    """Return 'auto', 'no-warp', or 'direct' (standalone-safe for Docker)."""
+    try:
+        from core.settings import get_egress_mode as _get_mode
+        return _get_mode()
+    except ImportError:
+        pass
+    env_mode = os.environ.get("EGRESS_MODE", "").strip().lower().replace("_", "-")
+    if env_mode in ("auto", "no-warp", "direct"):
+        return env_mode
+    warp_env = os.environ.get("WARP_ENABLED", "").strip().lower()
+    if warp_env in ("0", "false", "no", "off"):
+        return "no-warp"
+    if warp_env in ("1", "true", "yes", "on"):
+        return "auto"
+    if SETTINGS_FILE.exists():
+        try:
+            data = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+            raw = data.get("egress_mode") if isinstance(data, dict) else None
+            if isinstance(raw, str):
+                norm = raw.strip().lower().replace("_", "-")
+                if norm in ("auto", "no-warp", "direct"):
+                    return norm
+        except (OSError, UnicodeDecodeError, ValueError):
+            pass
+    return "auto"
+
+
+def is_warp_enabled() -> bool:
+    return get_egress_mode() == "auto"
 
 # -----------------------------------------------------------------------------
 # Helpers
@@ -305,7 +338,7 @@ def get_warp_local_proxy() -> Optional[Dict[str, str]]:
     proxy server detects that port automatically and sends upstream requests
     through it, so IP verification must use the same path.
     """
-    if Path("/.dockerenv").exists():
+    if Path("/.dockerenv").exists() or not is_warp_enabled():
         return None
     if not warp_proxy_usable():
         return None
@@ -443,9 +476,14 @@ def rotate_warp(reason: str = "Triggered") -> bool:
             old_ip = get_egress_ip() or _current_ip or get_public_ip()
             log.info(f"Initiating guaranteed IP rotation... (Reason: {reason} | Current IP: {old_ip})")
 
-            # Try local WARP CLI rotation first
+            # Try local WARP CLI rotation first (only when WARP is enabled)
             warp_bin = get_warp_bin()
-            if shutil.which(warp_bin) or os.path.exists(warp_bin):
+            if not is_warp_enabled():
+                log.info(
+                    "WARP disabled (egress_mode=%s); skipping WARP CLI rotation.",
+                    get_egress_mode(),
+                )
+            elif shutil.which(warp_bin) or os.path.exists(warp_bin):
                 max_attempts = 4
                 for attempt in range(1, max_attempts + 1):
                     if _shutdown_requested():
@@ -556,7 +594,10 @@ def rotate_warp(reason: str = "Triggered") -> bool:
                 except Exception:
                     pass
 
-            # Try proxy rotation as final fallback
+            # Try proxy rotation as final fallback (skipped in direct mode)
+            if get_egress_mode() == "direct":
+                log.info("Direct mode enabled; skipping proxy rotation fallback.")
+                return False
             log.warning("WARP and remote rotator unavailable. Attempting proxy rotation...")
             proxy = get_next_proxy()
             if proxy:
@@ -655,6 +696,10 @@ def periodic_rotation_loop(interval: int, stop_event: threading.Event) -> None:
     while not stop_event.is_set():
         if stop_event.wait(interval):
             break
+        if not is_warp_enabled() and not _proxy_pool:
+            continue
+        if get_egress_mode() == "direct":
+            continue
         if has_active_flow_leases():
             log.info("Scheduled IP rotation deferred — an active streaming flow lease is in progress.")
             continue
@@ -672,7 +717,13 @@ def start_rotator_http_server():
         
         @rotator_app.get("/health")
         def http_health():
-            return {"status": "healthy", "current_ip": _current_ip, "rotations": rotation_count}
+            return {
+                "status": "healthy",
+                "current_ip": _current_ip,
+                "rotations": rotation_count,
+                "egress_mode": get_egress_mode(),
+                "warp_enabled": is_warp_enabled(),
+            }
 
         @rotator_app.post("/rotate")
         def http_rotate(request: Request):
@@ -700,6 +751,12 @@ def ensure_warp_connected(timeout: float = 20.0) -> bool:
     a previous shutdown serves every request through a listening-but-dead
     SOCKS proxy until the next scheduled rotation (up to 5 minutes).
     """
+    if not is_warp_enabled():
+        log.info(
+            "WARP disabled (egress_mode=%s); skipping WARP connect.",
+            get_egress_mode(),
+        )
+        return False
     warp_bin = get_warp_bin()
     if not shutil.which(warp_bin) and not os.path.exists(warp_bin):
         return False
@@ -764,6 +821,8 @@ def ensure_warp_connected(timeout: float = 20.0) -> bool:
 
 def _cleanup_warp():
     request_shutdown()
+    if not is_warp_enabled():
+        return
     warp_bin = get_warp_bin()
     if not shutil.which(warp_bin) and not os.path.exists(warp_bin):
         return
@@ -784,7 +843,9 @@ def main() -> None:
     elevate()
     load_proxy_list()
     global _current_ip
-    if not ensure_warp_connected():
+    if not is_warp_enabled():
+        log.info("WARP disabled (egress_mode=%s); starting without WARP.", get_egress_mode())
+    elif not ensure_warp_connected():
         log.warning("WARP is not ready; requests will bypass its SOCKS proxy until a rotation reconnects it.")
     _current_ip = get_egress_ip()
     log.info(f"Starting IP Rotator Node... Initial Verified Public IP: {_current_ip}")

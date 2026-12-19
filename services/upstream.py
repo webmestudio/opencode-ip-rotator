@@ -33,6 +33,7 @@ from core.config import (
     WARP_ROTATOR_URL,
 )
 from core.db import acquire_flow_lease, record_usage, release_flow_lease
+from core.settings import get_egress_mode, is_warp_enabled
 from core.metrics import (
     inc_metric,
     prom_active_flows,
@@ -703,6 +704,8 @@ _rotation_trigger_lock = threading.Lock()
 
 
 def _rotate_on_429_enabled() -> bool:
+    if get_egress_mode() == "direct":
+        return False
     return os.environ.get("ROTATE_ON_429", "1").strip().lower() not in ("0", "false", "no", "off")
 
 
@@ -735,7 +738,7 @@ def trigger_ip_rotation() -> bool:
     Returns True only if a rotator confirmed a successful rotation.
     """
     global _last_rotation_trigger_at
-    if not _rotate_on_429_enabled():
+    if not _rotate_on_429_enabled() or not is_warp_enabled():
         return False
     try:
         cooldown = int(os.environ.get("ROTATE_ON_429_COOLDOWN", "120"))

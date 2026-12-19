@@ -5,6 +5,9 @@ title OpenCode IP Rotator
 REM Always work from the folder where this file lives (shortcuts safe).
 cd /d "%~dp0"
 
+REM Optional first argument carries chosen mode across UAC elevation.
+if not "%~1"=="" set "EGRESS_MODE=%~1"
+
 REM ---- Configuration -------------------------------------------------------
 if not defined PORT set "PORT=8000"
 set "HEALTH_URL=http://127.0.0.1:%PORT%/health"
@@ -12,8 +15,10 @@ set "DASHBOARD_URL=http://127.0.0.1:%PORT%/dashboard"
 set "SELF=%~f0"
 
 REM Optional switches for advanced users:
-REM   set ROTATOR_SKIP_ELEVATE=1  - do not request Administrator rights
-REM   set ROTATOR_NO_BROWSER=1    - do not auto-open the dashboard browser
+REM   set EGRESS_MODE=auto|no-warp|direct - pick outbound mode without prompt
+REM   set WARP_ENABLED=0                  - shortcut for EGRESS_MODE=no-warp
+REM   set ROTATOR_SKIP_ELEVATE=1          - do not request Administrator rights
+REM   set ROTATOR_NO_BROWSER=1            - do not auto-open the dashboard browser
 
 REM Friendly Unicode output for logs (country flags etc.)
 set "PYTHONUTF8=1"
@@ -96,7 +101,39 @@ if not errorlevel 1 (
     exit /b 1
 )
 
-REM ---- 6. Warn when Cloudflare WARP is not installed ----------------------
+REM ---- 6. Choose egress mode (with or without WARP) -----------------------
+if not defined EGRESS_MODE if defined WARP_ENABLED (
+    if /i "%WARP_ENABLED%"=="0" set "EGRESS_MODE=no-warp"
+    if /i "%WARP_ENABLED%"=="false" set "EGRESS_MODE=no-warp"
+    if /i "%WARP_ENABLED%"=="no" set "EGRESS_MODE=no-warp"
+    if /i "%WARP_ENABLED%"=="off" set "EGRESS_MODE=no-warp"
+)
+if not defined EGRESS_MODE if not defined ROTATOR_SKIP_ELEVATE (
+    echo Pilih mode koneksi keluar:
+    echo   [1] Auto ^(Proxy pool -^> WARP -^> Langsung^) [default]
+    echo   [2] Tanpa WARP ^(Proxy pool -^> Langsung, tanpa Admin^)
+    echo   [3] Direct ^(IP ISP saja, tanpa Admin^)
+    echo.
+    set "MODE_CHOICE=1"
+    set /p MODE_CHOICE="Pilihan [1-3, Enter=1]: "
+    if "%MODE_CHOICE%"=="2" (
+        set "EGRESS_MODE=no-warp"
+    ) else if "%MODE_CHOICE%"=="3" (
+        set "EGRESS_MODE=direct"
+    ) else (
+        set "EGRESS_MODE=auto"
+    )
+    echo.
+)
+if not defined EGRESS_MODE set "EGRESS_MODE=auto"
+
+echo [INFO] Mode koneksi: %EGRESS_MODE%
+echo.
+
+if /i "%EGRESS_MODE%"=="no-warp" goto :start_server
+if /i "%EGRESS_MODE%"=="direct" goto :start_server
+
+REM ---- 7. Warn when Cloudflare WARP is not installed ----------------------
 where warp-cli >nul 2>&1
 if errorlevel 1 if not exist "%ProgramFiles%\Cloudflare\Cloudflare WARP\warp-cli.exe" (
     echo [WARN] Cloudflare WARP tidak ditemukan - rotasi IP via WARP tidak tersedia.
@@ -104,7 +141,7 @@ if errorlevel 1 if not exist "%ProgramFiles%\Cloudflare\Cloudflare WARP\warp-cli
     echo.
 )
 
-REM ---- 7. Run as Administrator (WARP CLI needs it on Windows) -------------
+REM ---- 8. Run as Administrator (WARP CLI needs it on Windows) -------------
 if defined ROTATOR_SKIP_ELEVATE goto :start_server
 net session >nul 2>&1
 if not errorlevel 1 goto :start_server
@@ -113,7 +150,7 @@ echo [Setup] Meminta hak Administrator untuk rotasi WARP...
 REM Do not open the browser here: the elevated copy calls
 REM :open_browser_when_ready itself, and if elevation is denied this copy
 REM reaches :start_server below. Opening it here too caused two tabs.
-powershell -NoProfile -Command "try { Start-Process -FilePath $env:SELF -Verb RunAs -ErrorAction Stop; exit 0 } catch { exit 1 }" >nul 2>&1
+powershell -NoProfile -Command "try { Start-Process -FilePath $env:SELF -ArgumentList $env:EGRESS_MODE -Verb RunAs -ErrorAction Stop; exit 0 } catch { exit 1 }" >nul 2>&1
 if not errorlevel 1 exit /b 0
 echo [WARN] Hak Administrator ditolak. Lanjut tanpa admin; rotasi WARP mungkin gagal.
 echo.
