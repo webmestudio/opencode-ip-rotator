@@ -205,9 +205,23 @@ Buka dashboard di `http://localhost:8000/dashboard`, hentikan dengan `Ctrl+C`. D
 
 ## Konfigurasi Klien
 
-### OpenCode (`~/.config/opencode/opencode.jsonc`)
+Proxy ini kompatibel dengan format **OpenAI** dan **Anthropic**, jadi bisa dipakai OpenCode, VS Code (Cline, Roo Code, Continue), Cursor, atau SDK OpenAI/Anthropic biasa.
 
-**Schema terbaru (`providers`):**
+### 1. Tiga pengaturan yang diperlukan
+
+| Pengaturan | Nilai | Keterangan |
+| :--- | :--- | :--- |
+| **Base URL** | `http://127.0.0.1:8000/v1` | Ganti `127.0.0.1` dengan IP LAN kalau akses dari perangkat lain |
+| **API key** | `sk-local` (bebas) | Nilai apa saja, yang penting tidak kosong. Proxy menyuntikkan autentikasi free-tier ke upstream sendiri. |
+| **Model** | `big-pickle` | Lihat daftar lengkap di `http://127.0.0.1:8000/v1/models` |
+
+> **Tip:** Semua nilai ini juga sudah ditampilkan di panel **Connect an editor** pada dashboard (`/dashboard`) dan dicetak di console saat server start.
+
+---
+
+### 2. OpenCode (`~/.config/opencode/opencode.jsonc`)
+
+**Schema terbaru (`providers`) — direkomendasikan:**
 
 ```jsonc
 {
@@ -229,7 +243,7 @@ Buka dashboard di `http://localhost:8000/dashboard`, hentikan dengan `Ctrl+C`. D
 }
 ```
 
-**Schema lama (`provider`), untuk OpenCode versi lama:**
+**Schema lama (`provider`) — untuk OpenCode versi lama:**
 
 ```jsonc
 {
@@ -246,7 +260,7 @@ Buka dashboard di `http://localhost:8000/dashboard`, hentikan dengan `Ctrl+C`. D
 }
 ```
 
-**Sebagai provider Anthropic:**
+**Sebagai provider Anthropic (OpenCode):**
 
 ```jsonc
 {
@@ -262,29 +276,21 @@ Buka dashboard di `http://localhost:8000/dashboard`, hentikan dengan `Ctrl+C`. D
 }
 ```
 
-> API key boleh nilai apa saja (misalnya `any` atau `sk-local`) — proxy yang menyuntikkan autentikasi free-tier ke upstream.
+---
 
-### Editor lain (VS Code, Cline, Roo Code, Continue) & SDK
-
-Proxy ini kompatibel dengan format OpenAI, jadi bisa dipakai editor apa pun yang mendukung *OpenAI Compatible*.
-
-| Pengaturan | Nilai |
-| :--- | :--- |
-| Base URL | `http://127.0.0.1:8000/v1` |
-| API key | `sk-local` (bebas, yang penting tidak kosong) |
-| Model | `big-pickle`, atau id lain dari `/v1/models` |
-| Context window | `200000` |
-| Maksimal output | `32000` |
-
-**Cline / Roo Code (VS Code)**
+### 3. VS Code — Cline / Roo Code
 
 1. Buka **Settings → API Provider → OpenAI Compatible**.
 2. Isi **Base URL**: `http://127.0.0.1:8000/v1`
 3. Isi **API Key**: `sk-local`
-4. Isi **Model ID**: `big-pickle` (atau lihat daftar di `http://127.0.0.1:8000/v1/models`)
-5. Di opsi lanjutan, set context window `200000` dan max output `32000`.
+4. Isi **Model ID**: `big-pickle` (atau pilih dari `/v1/models`)
+5. Di opsi lanjutan: context window `200000`, max output `32000`.
 
-**Continue (VS Code)** — tambahkan ke `config.json`:
+---
+
+### 4. VS Code — Continue
+
+Tambahkan ke `config.json`:
 
 ```json
 {
@@ -300,12 +306,15 @@ Proxy ini kompatibel dengan format OpenAI, jadi bisa dipakai editor apa pun yang
 }
 ```
 
-**OpenAI SDK (Python):**
+---
+
+### 5. OpenAI SDK (Python)
 
 ```python
 from openai import OpenAI
 
 client = OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="sk-local")
+
 reply = client.chat.completions.create(
     model="big-pickle",
     messages=[{"role": "user", "content": "halo"}],
@@ -313,9 +322,23 @@ reply = client.chat.completions.create(
 print(reply.choices[0].message.content)
 ```
 
-**Klien Anthropic-compatible:** gunakan base URL `http://127.0.0.1:8000` (klien akan memanggil `/v1/messages`), API key bebas.
+---
 
-> Tips: panel **Connect an editor** di dashboard menampilkan nilai yang sama (dengan tombol **Copy**) dan console juga mencetaknya saat server start. Kalau menyambung dari perangkat lain, ganti `127.0.0.1` dengan IP LAN komputer ini — trafiknya tetap melewati rotasi IP proxy.
+### 6. Klien Anthropic-compatible
+
+Gunakan base URL **tanpa** `/v1`:
+
+```
+http://127.0.0.1:8000
+```
+
+Klien akan secara otomatis memanggil `/v1/messages`. API key bebas (misalnya `sk-local`).
+
+---
+
+### 7. Akses dari perangkat lain (LAN)
+
+Kalau membuka proxy dari perangkat lain di jaringan yang sama, ganti `127.0.0.1` dengan **IP LAN komputer ini** (misalnya `http://192.168.1.10:8000/v1`). Semua trafik tetap melewati rotasi IP proxy.
 
 ---
 
