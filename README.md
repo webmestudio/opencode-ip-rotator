@@ -9,13 +9,12 @@ Server proxy lokal yang ringan untuk memakai **model gratis OpenCode** dari apli
 
 Proxy ini mengurus semua syarat teknis yang diminta upstream OpenCode (header sesi, TLS, format request), mendeteksi model gratis secara otomatis, mendukung streaming, dan **merotasi IP publik** lewat Cloudflare WARP atau daftar proxy sendiri.
 
-![Pratinjau Dashboard OpenCode IP Rotator](docs/dashboard_preview.jpg)
-
 ---
 
 ## Daftar Isi
 
 - [Fitur Utama](#fitur-utama)
+- [Kebutuhan Perangkat Lunak](#kebutuhan-perangkat-lunak)
 - [Struktur Proyek](#struktur-proyek)
 - [Cara Menjalankan](#cara-menjalankan)
 - [Konfigurasi Klien](#konfigurasi-klien)
@@ -40,6 +39,49 @@ Proxy ini mengurus semua syarat teknis yang diminta upstream OpenCode (header se
 - **Proxy pool sendiri** — kalau punya proxy residential/datacenter, isi lewat dashboard, API, atau file `data/proxies.txt`. Request dirotasi bergiliran (round-robin).
 - **Dashboard real-time** — antarmuka web di `/dashboard` yang memperbarui data otomatis tiap detik (tanpa refresh), lengkap dengan pemakaian token per model, IP publik aktif, jumlah rotasi, riwayat IP (SQLite), manajemen proxy, dan panduan koneksi editor.
 - **Info koneksi editor** — URL, API key, dan model yang perlu diisi ditampilkan di console saat server start dan di panel **Connect an editor** pada dashboard.
+
+---
+
+## Kebutuhan Perangkat Lunak
+
+### Wajib
+
+| Komponen | Keterangan |
+| :--- | :--- |
+| **Python 3.10+** | Untuk menjalankan server secara native (`start.bat`, `main.py`, atau `server.py`). Saat instalasi, centang **"Add python.exe to PATH"**. |
+| **Koneksi internet** | Diperlukan untuk mengakses `opencode.ai` (model & katalog) dan mengunduh dependensi saat pertama kali dijalankan. |
+| **Port 8000** | Port default proxy + dashboard. Bisa diganti lewat `PORT` (misalnya `8080`) bila bentrok. |
+
+### Opsional (sesuai metode yang dipakai)
+
+| Komponen | Dibutuhkan untuk | Keterangan |
+| :--- | :--- | :--- |
+| **Cloudflare WARP** + `warp-cli` | Rotasi IP native di Windows | Unduh dari situs resmi Cloudflare. `start.bat` akan meminta hak Administrator karena `warp-cli` membutuhkannya. Tidak wajib kalau memakai proxy sendiri. |
+| **Docker + Docker Compose** | Metode Docker | Docker v20+ dan Compose v2. Container `warp-rotator` membutuhkan `/dev/net/tun` dan mode privileged (sudah disiapkan di `docker-compose.yml`). |
+| **`uv`** | Metode `uv run --no-project main.py` | Pengganti `pip` + virtualenv. Instalasi: <https://astral.sh/uv>. |
+| **Git** | Clone repo / update | Tidak wajib kalau folder proyek sudah ada. |
+| **Browser modern** | Dashboard | Chrome, Edge, Firefox, atau Safari versi terbaru (mendukung EventSource/SSE untuk update real-time). |
+| **Proxy residential/datacenter** | Alternatif WARP | Format `http`, `https`, `socks4`, `socks4a`, `socks5`, `socks5h`. Diisi lewat panel Proxy pool atau `data/proxies.txt`. |
+
+### Sistem Operasi
+
+- **Windows 10/11** — paling mudah lewat `start.bat` (klik dua kali).
+- **Linux/macOS** — jalankan dengan `uv run --no-project main.py`, `python server.py`, atau Docker. Rotasi WARP native mengikuti dukungan `warp-cli` di OS tersebut; Docker adalah pilihan paling konsisten.
+- **Docker** — Python dan WARP tidak perlu dipasang di host karena berjalan di dalam container.
+
+### Dependensi Python (terpasang otomatis)
+
+Daftar paket ada di `requirements.txt`:
+
+| Paket | Fungsi |
+| :--- | :--- |
+| `fastapi` + `uvicorn[standard]` | Server HTTP dan endpoint API |
+| `pydantic` v2 | Validasi request/response |
+| `curl_cffi` | Request ke upstream dengan impersonasi TLS |
+| `jinja2` | Render halaman dashboard |
+| `prometheus-client` | Metrik Prometheus |
+
+`start.bat` dan metode manual memasang paket ini otomatis. Pada metode `uv`, dependensi dibaca dari deklarasi inline di `main.py`.
 
 ---
 
