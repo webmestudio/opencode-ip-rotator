@@ -456,6 +456,23 @@ def _shutdown_requested() -> bool:
         return _shutting_down
 
 
+def _record_ip_history_db(ip: str, loc: Dict[str, Any]) -> None:
+    """Persist a rotated IP into the shared SQLite ip_history table."""
+    try:
+        if FLOW_LEASE_DB_PATH.exists():
+            conn = sqlite3.connect(str(FLOW_LEASE_DB_PATH))
+            try:
+                conn.execute(
+                    "INSERT INTO ip_history (ip, country, city, flag) VALUES (?, ?, ?, ?)",
+                    (ip, loc.get("country", "Unknown"), loc.get("city", ""), loc.get("flag", "🌐")),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+    except Exception as err:
+        log.error(f"Failed to write IP rotation to SQLite DB: {err}")
+
+
 def rotate_warp(reason: str = "Triggered") -> bool:
     global _current_ip, rotation_count
     # Non-blocking acquire: bail out instead of queueing a duplicate
@@ -535,21 +552,7 @@ def rotate_warp(reason: str = "Triggered") -> bool:
                                 if len(ip_history) > 20:
                                     ip_history.pop(0)
 
-                                try:
-                                    # Same DB the rest of the system uses; the
-                                    # schema has no `reason` column.
-                                    if FLOW_LEASE_DB_PATH.exists():
-                                        conn = sqlite3.connect(str(FLOW_LEASE_DB_PATH))
-                                        try:
-                                            conn.execute(
-                                                "INSERT INTO ip_history (ip, country, city, flag) VALUES (?, ?, ?, ?)",
-                                                (new_ip, loc.get("country", "Unknown"), loc.get("city", ""), loc.get("flag", "🌐")),
-                                            )
-                                            conn.commit()
-                                        finally:
-                                            conn.close()
-                                except Exception as err:
-                                    log.error(f"Failed to write IP rotation to SQLite DB: {err}")
+                                _record_ip_history_db(new_ip, loc)
 
                                 log.info(f"Guaranteed WARP IP rotation successful! New Verified IP: {new_ip} {loc.get('flag')} ({loc.get('country')}) (Total Rotations: {rotation_count})")
 
@@ -618,6 +621,7 @@ def rotate_warp(reason: str = "Triggered") -> bool:
                     if len(ip_history) > 20:
                         ip_history.pop(0)
 
+                    _record_ip_history_db(new_ip, loc)
                     log.info(f"Proxy IP rotation successful! New Verified IP: {new_ip} {loc.get('flag')} ({loc.get('country')}) (Total Rotations: {rotation_count})")
                     return True
                 else:

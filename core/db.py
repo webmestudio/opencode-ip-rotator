@@ -143,7 +143,7 @@ def record_ip(ip: str, country: str = "", city: str = "", flag: str = "") -> Non
 def get_recent_ips(limit: int = 20) -> List[Dict[str, Any]]:
     try:
         rows = db_fetchall(
-            "SELECT timestamp, ip, country, city, flag FROM ip_history ORDER BY id DESC LIMIT ?",
+            "SELECT datetime(timestamp, 'localtime'), ip, country, city, flag FROM ip_history ORDER BY id DESC LIMIT ?",
             (limit,),
         )
         return [
