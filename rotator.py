@@ -20,7 +20,7 @@ from urllib.request import Request, urlopen
 # -----------------------------------------------------------------------------
 CHECK_ENDPOINT = os.environ.get("WARP_CHECK_ENDPOINT", "https://opencode.ai")
 CHECK_INTERVAL = int(os.environ.get("WARP_CHECK_INTERVAL", "15"))
-PERIODIC_ROTATION_INTERVAL = int(os.environ.get("WARP_ROTATION_INTERVAL", "300"))
+PERIODIC_ROTATION_INTERVAL = int(os.environ.get("WARP_ROTATION_INTERVAL", "0"))
 
 INITIAL_RETRY_DELAY = int(os.environ.get("WARP_RETRY_DELAY", "3"))
 MAX_RETRIES = int(os.environ.get("WARP_MAX_RETRIES", "5"))
@@ -828,8 +828,11 @@ def _cleanup_warp():
         return
     log.info("Disconnecting WARP and cleaning up...")
     try:
-        subprocess.run([warp_bin, "--accept-tos", "disconnect"], capture_output=True, text=True, timeout=10, check=False)
-        _invalidate_warp_status()
+        # Keep the tunnel connected by default on exit so restarting the server
+        # does not repeatedly drop Cloudflare WARP.
+        if os.environ.get("WARP_DISCONNECT_ON_EXIT", "").strip().lower() in ("1", "true", "yes", "on"):
+            subprocess.run([warp_bin, "--accept-tos", "disconnect"], capture_output=True, text=True, timeout=10, check=False)
+            _invalidate_warp_status()
         # Keep the registration by default. Deleting it here meant the next
         # start had no tunnel: port 40000 was still listening, so requests were
         # routed into it and failed with SOCKS5 reply 4 until a rotation ran.
