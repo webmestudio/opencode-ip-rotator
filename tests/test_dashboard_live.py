@@ -21,6 +21,12 @@ class DashboardCacheTests(unittest.TestCase):
     def setUp(self):
         self._reset_cache()
         self.addCleanup(self._reset_cache)
+        p1 = patch.object(system, "_configured_probe_proxy", return_value=None)
+        p2 = patch.object(system, "is_warp_enabled", return_value=True)
+        p1.start()
+        p2.start()
+        self.addCleanup(p1.stop)
+        self.addCleanup(p2.stop)
 
     @staticmethod
     def _reset_cache():

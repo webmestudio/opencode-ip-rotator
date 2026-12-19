@@ -25,9 +25,9 @@ from core.settings import (
     set_egress_mode,
 )
 import rotator
-from rotator import get_ip_location, get_egress_ip
+from rotator import get_egress_ip, get_ip_location, get_public_ip_via_proxy
 from services.discovery import get_default_model, get_discovered_models
-from services.proxy_pool import proxy_pool_size
+from services.proxy_pool import list_managed_proxies, proxy_pool_size
 
 log = logging.getLogger("routes.system")
 router = APIRouter()
@@ -78,19 +78,50 @@ def _settings_response() -> Dict[str, Any]:
     }
 
 
+def _configured_probe_proxy() -> Dict[str, str] | None:
+    """Return a configured outbound proxy dict to probe public IP, if any."""
+    if get_egress_mode() == "direct":
+        return None
+    managed = list_managed_proxies()
+    if managed:
+        url = managed[0]
+        return {"http": url, "https": url}
+    env_proxies = [
+        p.strip() for p in os.environ.get("PROXY_LIST", "").split(",") if p.strip()
+    ]
+    if env_proxies:
+        url = env_proxies[0]
+        if "://" not in url:
+            url = f"http://{url}"
+        return {"http": url, "https": url}
+    custom_proxy = os.environ.get("CUSTOM_OUTBOUND_PROXY", "").strip()
+    if custom_proxy:
+        if "://" not in custom_proxy:
+            custom_proxy = f"http://{custom_proxy}"
+        return {"http": custom_proxy, "https": custom_proxy}
+    return None
+
+
 def _get_ip_and_location():
     """Blocking external lookups; always call via asyncio.to_thread."""
     now = time.time()
-    rotator_ip = getattr(rotator, "_current_ip", None) if is_warp_enabled() else None
+    probe_proxy = _configured_probe_proxy()
+    rotator_ip = (
+        getattr(rotator, "_current_ip", None)
+        if (is_warp_enabled() and probe_proxy is None)
+        else None
+    )
     with _ip_cache_lock:
         cached_ip = _ip_cache["ip"]
         fresh = now - _ip_cache["ts"] < _IP_CACHE_TTL
         if fresh and (not rotator_ip or rotator_ip == cached_ip):
             return cached_ip, _ip_cache["loc"]
 
-    # A rotation changed the verified IP: use it right away. Otherwise refresh
-    # from the live egress path once the cached value gets stale.
-    if rotator_ip and rotator_ip != cached_ip:
+    # When an outbound proxy is configured, probe through it so the dashboard
+    # shows the real egress IP used by upstream requests.
+    if probe_proxy is not None:
+        ip = get_public_ip_via_proxy(probe_proxy) or cached_ip or get_egress_ip()
+    elif rotator_ip and rotator_ip != cached_ip:
         ip = rotator_ip
     else:
         ip = get_egress_ip() or rotator_ip
@@ -225,7 +256,7 @@ async def get_metrics(request: Request):
         "egress_mode": get_egress_mode(),
         "warp_enabled": warp_enabled,
         "verified_public_ip": ip,
-        "ip_probe_scope": "proxy_server_default_route",
+        "ip_probe_scope": "outbound_proxy" if _configured_probe_proxy() is not None else "proxy_server_default_route",
         "warp_reported_ip": warp_status.get("current_ip") if warp_status else None,
         "location": loc,
         "uptime_seconds": int(time.time() - STARTUP_TIME),
@@ -265,7 +296,7 @@ async def _dashboard_payload() -> Dict[str, Any]:
         rotator_status = "unavailable"
     return {
         "verified_ip": ip,
-        "ip_probe_scope": "proxy_server_default_route",
+        "ip_probe_scope": "outbound_proxy" if _configured_probe_proxy() is not None else "proxy_server_default_route",
         "warp_reported_ip": warp_status.get("current_ip") if warp_status else None,
         "location": loc,
         "egress_mode": egress_mode,

@@ -14,6 +14,8 @@ class DashboardStatsRotationTests(unittest.IsolatedAsyncioTestCase):
 
     async def _stats(self, warp_status, rotations, http_started):
         with patch.object(
+            system, "get_egress_mode", return_value="auto"
+        ), patch.object(
             system, "_get_ip_and_location", return_value=("1.2.3.4", {})
         ), patch.object(
             system, "_get_warp_status", return_value=warp_status

@@ -1297,6 +1297,30 @@ def _get_stream_executor():
     return _stream_executor
 
 
+def _is_transient_proxy_error(exc: Exception) -> bool:
+    """Return True for transient proxy/connection errors worth retrying."""
+    text = str(exc).lower()
+    markers = (
+        "curl: (97)",  # SOCKS5 handshake / proxy closed connection
+        "curl: (56)",  # failure receiving network data / connection reset
+        "curl: (52)",  # empty reply from server
+        "curl: (35)",  # transient TLS connect error
+        "curl: (28)",  # operation timed out
+        "curl: (7)",   # failed to connect to host/proxy
+        "proxy closed connection",
+        "failed to receive socks response",
+        "connection reset",
+    )
+    return any(marker in text for marker in markers)
+
+
+def _proxy_connect_retries() -> int:
+    try:
+        return max(0, min(5, int(os.environ.get("PROXY_CONNECT_RETRIES", "2"))))
+    except ValueError:
+        return 2
+
+
 def _bumped_user_agent() -> str:
     """User-Agent with the minor version bumped (for one-shot 426 retries)."""
     parts = OPENCODE_VERSION.split(".")
@@ -1372,6 +1396,8 @@ async def forward_upstream_request(
     # so a quota-exhausted IP stayed stuck until the daily reset.
     attempted_rotation = False
     attempted_version_bump = False
+    connect_retries = 0
+    max_connect_retries = _proxy_connect_retries()
     while True:
         proxies = await asyncio.to_thread(get_next_outbound_proxy)
         if proxies is None and os.environ.get("REQUIRE_OUTBOUND_PROXY", "").strip().lower() in ("1", "true", "yes"):
@@ -1389,6 +1415,21 @@ async def forward_upstream_request(
         try:
             response, session = await asyncio.to_thread(_execute_post, proxies)
         except Exception as exc:
+            if (
+                proxies is not None
+                and connect_retries < max_connect_retries
+                and _is_transient_proxy_error(exc)
+            ):
+                connect_retries += 1
+                log.warning(
+                    "Transient proxy connect error (%d/%d) for %s: %s; retrying...",
+                    connect_retries,
+                    max_connect_retries,
+                    target_url,
+                    exc,
+                )
+                await asyncio.sleep(0.5 * connect_retries)
+                continue
             inc_metric("failed_requests")
             log.error("Failed connecting to upstream %s: %s", target_url, exc)
             return JSONResponse(
