@@ -236,7 +236,7 @@ function Normalize-ServerOrigin {
 function Set-OpenCodeConfig {
     param(
         [string]$BaseUrl,
-        [string]$Model
+        [string[]]$Models
     )
 
     $xdgPath = Join-Path $env:USERPROFILE ".config\opencode\opencode.jsonc"
@@ -260,17 +260,22 @@ function Set-OpenCodeConfig {
         $config['providers'] = [ordered]@{}
     }
 
+    $modelsMap = [ordered]@{}
+    foreach ($m in $Models) {
+        if (-not [string]::IsNullOrWhiteSpace($m)) {
+            $modelsMap[$m] = [ordered]@{
+                name = $m
+            }
+        }
+    }
+
     $config['providers']['opencode-ip-rotator'] = [ordered]@{
         name     = "OpenCode IP Rotator"
         package  = "@opencode/ai/providers/openai-compatible"
         settings = [ordered]@{
             baseURL = $BaseUrl
         }
-        models   = [ordered]@{
-            $Model = [ordered]@{
-                name = $Model
-            }
-        }
+        models   = $modelsMap
     }
 
     Write-JsonFile -Path $targetPath -Data $config
@@ -281,7 +286,7 @@ function Set-ContinueConfig {
     param(
         [string]$BaseUrl,
         [string]$ApiKey,
-        [string]$Model
+        [string[]]$Models
     )
 
     $targetPath = Join-Path $env:USERPROFILE ".continue\config.json"
@@ -291,21 +296,27 @@ function Set-ContinueConfig {
     if ($config.Contains('models') -and $null -ne $config['models']) {
         foreach ($item in $config['models']) {
             $itemMap = ConvertTo-OrderedMap $item
-            if ($itemMap -is [System.Collections.IDictionary] -and $itemMap['title'] -eq "OpenCode Free") {
-                continue
+            if ($itemMap -is [System.Collections.IDictionary]) {
+                $title = [string]$itemMap['title']
+                if ($title -eq "OpenCode Free" -or $title.StartsWith("OpenCode Free - ")) {
+                    continue
+                }
             }
             $existingModels += ,$itemMap
         }
     }
 
-    $newEntry = [ordered]@{
-        title    = "OpenCode Free"
-        provider = "openai"
-        model    = $Model
-        apiBase  = $BaseUrl
-        apiKey   = $ApiKey
+    foreach ($m in $Models) {
+        if ([string]::IsNullOrWhiteSpace($m)) { continue }
+        $newEntry = [ordered]@{
+            title    = if ($Models.Count -eq 1) { "OpenCode Free" } else { "OpenCode Free - $m" }
+            provider = "openai"
+            model    = $m
+            apiBase  = $BaseUrl
+            apiKey   = $ApiKey
+        }
+        $existingModels += ,$newEntry
     }
-    $existingModels += ,$newEntry
     $config['models'] = $existingModels
 
     Write-JsonFile -Path $targetPath -Data $config
@@ -389,6 +400,24 @@ if ($isLocal) {
     $dashboardUrl = $lanDashboardUrl
 }
 
+# Fetch full model list from /v1/models; fall back to default_model
+$allModels = @()
+try {
+    $modelsResp = Invoke-RestMethod -Uri "$($server.Origin)/v1/models" -Headers @{ Authorization = "Bearer $apiKey" } -TimeoutSec 5
+    if ($modelsResp -and $modelsResp.data) {
+        foreach ($item in $modelsResp.data) {
+            if ($item.id -and ($allModels -notcontains [string]$item.id)) {
+                $allModels += [string]$item.id
+            }
+        }
+    }
+} catch {
+    Write-Host "[WARN] Gagal mengambil daftar model dari /v1/models, memakai default model." -ForegroundColor Yellow
+}
+if ($allModels.Count -eq 0) {
+    $allModels = @($defaultModel)
+}
+
 Write-Host "[OK] Server ditemukan!" -ForegroundColor Green
 Write-Host ""
 Write-Host "Base URL      : $baseUrl"
@@ -396,7 +425,9 @@ if ($isLocal -and $lanBaseUrl -and $lanBaseUrl -ne $baseUrl) {
     Write-Host "Base URL LAN  : $lanBaseUrl"
 }
 Write-Host "API Key       : $apiKey"
-Write-Host "Model         : $defaultModel"
+Write-Host "Default Model : $defaultModel"
+Write-Host "Total Model   : $($allModels.Count)"
+Write-Host "Daftar Model  : $($allModels -join ', ')"
 Write-Host "Dashboard     : $dashboardUrl"
 Write-Host ""
 
@@ -420,8 +451,8 @@ $hadError = $false
 if ($choice -in @("1", "3")) {
     Write-Host "[INFO] Mengonfigurasi OpenCode..."
     try {
-        $path = Set-OpenCodeConfig -BaseUrl $baseUrl -Model $defaultModel
-        Write-Host "[OK] OpenCode ditulis ke: $path" -ForegroundColor Green
+        $path = Set-OpenCodeConfig -BaseUrl $baseUrl -Models $allModels
+        Write-Host "[OK] OpenCode ditulis ke: $path ($($allModels.Count) model)" -ForegroundColor Green
     } catch {
         $hadError = $true
         Write-Host "[ERROR] Gagal menulis konfigurasi OpenCode: $($_.Exception.Message)" -ForegroundColor Red
@@ -433,8 +464,8 @@ if ($choice -in @("1", "3")) {
 if ($choice -in @("2", "3")) {
     Write-Host "[INFO] Mengonfigurasi Continue (config.json)..."
     try {
-        $path = Set-ContinueConfig -BaseUrl $baseUrl -ApiKey $apiKey -Model $defaultModel
-        Write-Host "[OK] Continue ditulis ke: $path" -ForegroundColor Green
+        $path = Set-ContinueConfig -BaseUrl $baseUrl -ApiKey $apiKey -Models $allModels
+        Write-Host "[OK] Continue ditulis ke: $path ($($allModels.Count) model)" -ForegroundColor Green
     } catch {
         $hadError = $true
         Write-Host "[ERROR] Gagal menulis konfigurasi Continue: $($_.Exception.Message)" -ForegroundColor Red
