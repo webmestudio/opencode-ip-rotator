@@ -19,7 +19,7 @@ import time
 import uuid
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from curl_cffi import CurlHttpVersion
 from curl_cffi.curl import CurlOpt
@@ -28,10 +28,6 @@ from fastapi import Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from core.config import (
-    ANTHROPIC_MESSAGES_URL,
-    CHAT_COMPLETIONS_URL,
-    RESPONSES_URL,
-    SAFE_UPSTREAM_HEADERS,
     STREAM_TIMEOUT,
     TLS12_CIPHERS,
     WARP_ROTATOR_URL,
@@ -39,7 +35,6 @@ from core.config import (
 from core.db import acquire_flow_lease, record_usage, release_flow_lease
 from core.metrics import (
     inc_metric,
-    metrics,
     prom_active_flows,
     prom_request_duration,
     prom_requests_rate_limited,

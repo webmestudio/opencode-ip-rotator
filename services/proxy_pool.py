@@ -205,7 +205,7 @@ def validate_proxy_url(raw: str) -> str:
             f"Unsupported proxy scheme '{scheme}'. Use one of: {supported}."
         )
     try:
-        parsed.port  # access validates the port range
+        _ = parsed.port  # access validates the port range
     except ValueError as exc:
         raise ProxyValidationError(f"Invalid proxy port: {exc}") from exc
     if not parsed.hostname:

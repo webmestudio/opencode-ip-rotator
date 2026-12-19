@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import os
+import socket
 import threading
 import time
 from pathlib import Path
@@ -13,12 +14,12 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
-from core.config import DEFAULT_MODEL, WARP_ROTATOR_URL
+from core.config import WARP_ROTATOR_URL
 from core.db import get_recent_ips, load_all_usage
 from core.metrics import STARTUP_TIME, metrics
 import rotator
 from rotator import get_ip_location, get_egress_ip
-from services.discovery import get_discovered_models
+from services.discovery import get_default_model, get_discovered_models
 from services.proxy_pool import proxy_pool_size
 
 log = logging.getLogger("routes.system")
@@ -35,6 +36,21 @@ _IP_CACHE_TTL = float(os.environ.get("DASHBOARD_IP_CACHE_TTL", "15"))
 _DASHBOARD_STREAM_INTERVAL = max(
     0.25, float(os.environ.get("DASHBOARD_STREAM_INTERVAL", "1"))
 )
+
+
+def get_lan_ip() -> str:
+    """Detect the machine's LAN IP address.
+
+    Opens a UDP connection to a public DNS server (no packets actually sent)
+    so the local socket binds to the interface used for outbound traffic.
+    Falls back to 127.0.0.1 if detection fails.
+    """
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            return s.getsockname()[0]
+    except Exception:
+        return "127.0.0.1"
 
 
 def _get_ip_and_location():
@@ -117,6 +133,26 @@ async def health_check():
     }
 
 
+@router.get("/discovery")
+async def discovery():
+    """Return client connection info for automatic setup.
+
+    Used by setup-client.bat so users don't have to type the server IP
+    manually on every client machine.
+    """
+    lan_ip = await asyncio.to_thread(get_lan_ip)
+    port = int(os.environ.get("PORT", "8000"))
+    base_url = f"http://{lan_ip}:{port}/v1"
+    return {
+        "base_url": base_url,
+        "api_key": "sk-local",
+        "default_model": get_default_model(),
+        "dashboard_url": f"http://{lan_ip}:{port}/dashboard",
+        "port": port,
+        "lan_ip": lan_ip,
+    }
+
+
 @router.get("/metrics")
 async def get_metrics(request: Request):
     accept = request.headers.get("accept", "")
@@ -182,7 +218,7 @@ async def _dashboard_payload() -> Dict[str, Any]:
         "rotator_status": "online" if rotator_online else "unavailable",
         "uptime_seconds": int(time.time() - STARTUP_TIME),
         "active_models_count": len(models),
-        "default_model": DEFAULT_MODEL,
+        "default_model": get_default_model(),
         "models": models,
         "model_usage": await asyncio.to_thread(load_all_usage),
         "recent_ips": await asyncio.to_thread(get_recent_ips, 10),

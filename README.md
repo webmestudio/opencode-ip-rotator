@@ -420,6 +420,7 @@ PROXY_LIST="http://proxy1:8080,socks5://proxy2:1080" docker compose up -d
 | `/dashboard` | `GET` | Dashboard web (metrik + manajemen proxy + info editor) |
 | `/dashboard/stats` | `GET` | Snapshot statistik dashboard dalam format JSON |
 | `/dashboard/events` | `GET` | Stream Server-Sent Events untuk update dashboard real-time |
+| `/discovery` | `GET` | Info koneksi untuk setup otomatis klien (base_url, api_key, model, dashboard_url) |
 | `/proxies` | `GET` / `POST` | Lihat daftar proxy / tambah satu proxy |
 | `/proxies/import` | `POST` | Import proxy massal |
 | `/proxies/{index}` | `PUT` / `DELETE` | Ubah / hapus proxy kelolaan berdasarkan indeks |

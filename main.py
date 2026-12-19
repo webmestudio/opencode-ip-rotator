@@ -40,7 +40,6 @@ import uvicorn
 
 from server import app
 from rotator import (
-    get_public_ip,
     get_egress_ip,
     load_proxy_list,
     health_check_loop,

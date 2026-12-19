@@ -1,9 +1,7 @@
 import json
 import os
 import sys
-import time
 from urllib.request import Request, urlopen
-from urllib.error import HTTPError, URLError
 
 PROXY_URL = os.environ.get("PROXY_URL", "http://127.0.0.1:8000").rstrip("/")
 
@@ -40,9 +38,9 @@ def check_server_reachable():
         print()
         print("  Then re-run:  python test.py")
         print()
-        print(f"  If the server listens elsewhere, point this script at it:")
-        print(f"      set PROXY_URL=http://127.0.0.1:<PORT>   (Windows cmd)")
-        print(f"      $env:PROXY_URL='http://127.0.0.1:<PORT>' (PowerShell)")
+        print("  If the server listens elsewhere, point this script at it:")
+        print("      set PROXY_URL=http://127.0.0.1:<PORT>   (Windows cmd)")
+        print("      $env:PROXY_URL='http://127.0.0.1:<PORT>' (PowerShell)")
         print()
     return False
 
@@ -72,7 +70,6 @@ def test_metrics_endpoint():
                 LAST_METRICS.update(data)
                 ip = data.get("verified_public_ip", "Unknown")
                 loc = data.get("location", {})
-                flag = loc.get("flag", "")
                 country = loc.get("country", "")
                 log(f"SUCCESS: Verified Public IP: {ip} ({country})", "OK")
                 return True
@@ -155,8 +152,8 @@ def test_responses_endpoint(model_name):
         )
         with urlopen(req, timeout=30) as resp:
             if resp.status == 200:
-                data = json.loads(resp.read().decode("utf-8"))
-                log(f"SUCCESS: Responses API got status 200", "OK")
+                json.loads(resp.read().decode("utf-8"))
+                log("SUCCESS: Responses API got status 200", "OK")
                 return True
     except Exception as e:
         log(f"FAILED responses request: {e}", "ERROR")

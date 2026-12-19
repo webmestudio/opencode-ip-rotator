@@ -65,6 +65,20 @@ class RouteTests(unittest.TestCase):
         )
         self.assertEqual(resp.status_code, 400)
 
+    def test_discovery_endpoint(self):
+        with patch("routes.system.get_lan_ip", return_value="192.168.1.50"), patch(
+            "routes.system.get_default_model", return_value="test-model"
+        ):
+            resp = self.client.get("/discovery")
+
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(data["lan_ip"], "192.168.1.50")
+        self.assertEqual(data["default_model"], "test-model")
+        self.assertEqual(data["api_key"], "sk-local")
+        self.assertEqual(data["base_url"], f"http://192.168.1.50:{data['port']}/v1")
+        self.assertEqual(data["dashboard_url"], f"http://192.168.1.50:{data['port']}/dashboard")
+
     def test_proxy_pool_normalization(self):
         from services.proxy_pool import _normalize_proxy
         self.assertEqual(_normalize_proxy("1.2.3.4:8080"), "http://1.2.3.4:8080")
