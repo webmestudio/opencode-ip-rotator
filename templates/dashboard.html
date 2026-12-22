@@ -81,6 +81,9 @@
         .button.danger { color: #9a3e2b; }
         .button.danger:hover { background: #fbefec; }
         .proxy-actions { display: flex; justify-content: flex-end; gap: 6px; }
+        .panel-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+        .button.small { padding: 5px 10px; font-size: 12px; }
+        .button:disabled { opacity: 0.55; cursor: not-allowed; }
         .proxy-url { overflow-wrap: anywhere; font-family: "Cascadia Code", "Cascadia Mono", Consolas, monospace; font-size: 12px; }
         .proxy-empty { margin: 0; }
         .connect-panel { margin-top: 18px; }
@@ -275,7 +278,11 @@ print(reply.choices[0].message.content)</pre>
         <section class="panel proxy-panel" aria-labelledby="proxy-heading">
             <div class="panel-heading">
                 <h2 id="proxy-heading">Proxy pool</h2>
-                <span id="proxy-count" class="panel-note">—</span>
+                <div class="panel-tools">
+                    <span id="proxy-count" class="panel-note">—</span>
+                    <button id="proxy-copy-all" type="button" class="button small" title="Copy all managed proxies to clipboard" disabled>Copy all</button>
+                    <button id="proxy-export" type="button" class="button small" title="Download managed proxies as a .txt file" disabled>Export .txt</button>
+                </div>
             </div>
             <div class="proxy-body">
                 <form id="proxy-form" class="proxy-form">
@@ -454,6 +461,53 @@ print(reply.choices[0].message.content)</pre>
             element.dataset.state = state;
         }
 
+        async function copyText(text) {
+            if (navigator.clipboard && window.isSecureContext) {
+                await navigator.clipboard.writeText(text);
+                return;
+            }
+            const textarea = document.createElement("textarea");
+            textarea.value = text;
+            textarea.setAttribute("readonly", "");
+            textarea.style.position = "fixed";
+            textarea.style.opacity = "0";
+            document.body.append(textarea);
+            textarea.select();
+            const copied = document.execCommand("copy");
+            textarea.remove();
+            if (!copied) throw new Error("Copy failed");
+        }
+
+        function updateProxyTools() {
+            const empty = managedProxies.length === 0;
+            document.getElementById("proxy-copy-all").disabled = empty;
+            document.getElementById("proxy-export").disabled = empty;
+        }
+
+        document.getElementById("proxy-copy-all").addEventListener("click", async () => {
+            if (managedProxies.length === 0) return;
+            try {
+                await copyText(managedProxies.join("\n"));
+                setProxyMessage(`Copied ${managedProxies.length} prox${managedProxies.length === 1 ? "y" : "ies"} to clipboard.`);
+            } catch {
+                setProxyMessage("Copy failed — allow clipboard access and try again.", "error");
+            }
+        });
+
+        document.getElementById("proxy-export").addEventListener("click", () => {
+            if (managedProxies.length === 0) return;
+            const blob = new Blob([`${managedProxies.join("\n")}\n`], { type: "text/plain;charset=utf-8" });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = "proxies.txt";
+            document.body.append(link);
+            link.click();
+            link.remove();
+            URL.revokeObjectURL(url);
+            setProxyMessage(`Exported ${managedProxies.length} prox${managedProxies.length === 1 ? "y" : "ies"} to proxies.txt.`);
+        });
+
         function resetProxyForm() {
             editingProxyIndex = null;
             document.getElementById("proxy-form").reset();
@@ -475,11 +529,25 @@ print(reply.choices[0].message.content)</pre>
             }
             setText("proxy-count", notes.join(" · "));
             document.getElementById("proxy-empty").hidden = entries.length !== 0;
+            updateProxyTools();
 
             for (const entry of entries) {
                 const row = document.createElement("tr");
                 const actions = document.createElement("div");
                 actions.className = "proxy-actions";
+
+                const copyButton = document.createElement("button");
+                copyButton.type = "button";
+                copyButton.className = "button";
+                copyButton.textContent = "Copy";
+                copyButton.addEventListener("click", async () => {
+                    try {
+                        await copyText(entry.url);
+                        setProxyMessage(`Copied proxy #${entry.index + 1} to clipboard.`);
+                    } catch {
+                        setProxyMessage("Copy failed — allow clipboard access and try again.", "error");
+                    }
+                });
 
                 const editButton = document.createElement("button");
                 editButton.type = "button";
@@ -493,7 +561,7 @@ print(reply.choices[0].message.content)</pre>
                 deleteButton.textContent = "Delete";
                 deleteButton.addEventListener("click", () => deleteProxy(entry.index));
 
-                actions.append(editButton, deleteButton);
+                actions.append(copyButton, editButton, deleteButton);
                 const actionsCell = document.createElement("td");
                 actionsCell.append(actions);
                 row.append(
